@@ -1,0 +1,42 @@
+# Windows build of the MPC fork. Written from docs/Compilation.md (parts A-E): Visual Studio + NASM, then build mpc-hc.sln.
+# First version, not yet proven: the first run decides. Judge for every change of this app (see windows-apps-hq apps/mpc-hc/APP.md).
+name: Build Windows
+on:
+  push:
+    branches: [ "pro/**", "free-code/**" ]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ x64 ]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: NASM
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip -OutFile nasm.zip
+          Expand-Archive nasm.zip -DestinationPath C:\nasm
+          echo "C:\nasm\nasm-2.16.03" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: build.user.bat
+        shell: cmd
+        run: echo @ECHO OFF> build.user.bat
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build mpc-hc.sln
+        shell: cmd
+        run: msbuild mpc-hc.sln /m /p:Configuration=Release /p:Platform=${{ matrix.platform }} /v:minimal
+      - name: List result
+        shell: pwsh
+        run: Get-ChildItem -Recurse bin -Filter *.exe | Select-Object FullName,Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpc-hc-${{ matrix.platform }}
+          path: bin/**/*.exe
+          if-no-files-found: warn
