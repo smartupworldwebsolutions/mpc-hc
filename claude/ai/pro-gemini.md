@@ -1,0 +1,2 @@
+# PRO GEMINI - your rules
+Same as free-gemini.md, plus: deep research and long documents are yours (for example: how other players handle a feature, codec and subtitle format facts, licence questions with sources, a market view of what users want from a classic player). You may read the whole claude-common repo and update it (D-004: pull --rebase first, sign every entry, never delete another AI's signed lines, log decisions in DECISIONS.md). You do not coordinate the free Claude chats: they find their own tasks.

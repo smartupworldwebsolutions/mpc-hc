@@ -1,0 +1,4 @@
+# BLUEPRINT INDEX - the map of the project. Pro builds it from the REAL source in the first big chat (rule: a project without a blueprint gets one before big work).
+Plan: one file per area, each with: what it does, key files, how parts connect, rules, traps, past mistakes, and a "Last checked against code" line. This index only points to the files and never replaces them.
+Areas to create (names to be confirmed from the real source tree): 00 overview and licence; 01 build system and GitHub Actions (Build); 02 player core / main window; 03 filters (source, splitter, transform, renderers); 04 subtitles and text rendering; 05 UI, dialogs and resources; 06 translations; 07 installer and release; 08 third-party libraries and their licences; 09 upstream sync log (what we changed in upstream files).
+Status: NOT BUILT YET.
