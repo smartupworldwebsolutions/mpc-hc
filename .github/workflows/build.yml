@@ -1,11 +1,19 @@
 # Windows build of the MPC fork. Written from docs/Compilation.md (parts A-E): Visual Studio + NASM, then build mpc-hc.sln.
-# First version, not yet proven: the first run decides. Judge for every change of this app (see windows-apps-hq apps/mpc-hc/APP.md).
+# Judge for every change of this app (see windows-apps-hq apps/mpc-hc/blueprint/01-build-system.md).
+# Output: a portable zip (player exe + its LAVFilters64 codec folder + licence), as artifact on every run.
+# Publish: a green push to main, or a push whose commit message contains [publish], replaces the GitHub
+# pre-release "test-build" with that zip. A commit message with [skip ci] starts no run at all.
 name: Build Windows
 on:
   push:
-    branches: [ "pro/**", "free-code/**" ]
+    branches: [ "main", "pro/**", "free-code/**" ]
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-2022
@@ -32,11 +40,48 @@ jobs:
       - name: Build mpc-hc.sln
         shell: cmd
         run: msbuild mpc-hc.sln /m /p:Configuration=Release /p:Platform=${{ matrix.platform }} /v:minimal
-      - name: List result
+      - name: Make portable folder (exe + LAV Filters + licence)
         shell: pwsh
-        run: Get-ChildItem -Recurse bin -Filter *.exe | Select-Object FullName,Length
+        run: |
+          # x64: bin\mpc-hc_x64\mpc-hc64.exe + LAVFilters64\ ; Win32: bin\mpc-hc_x86\mpc-hc.exe + LAVFilters\ (see build_lavfilters.bat, FGFilterLAV.cpp)
+          if ('${{ matrix.platform }}' -eq 'x64') { $arch = 'x64'; $exe = 'mpc-hc64.exe'; $lav = 'LAVFilters64' } else { $arch = 'x86'; $exe = 'mpc-hc.exe'; $lav = 'LAVFilters' }
+          $src = "bin\mpc-hc_$arch"
+          Get-ChildItem -Recurse $src | Where-Object { -not $_.PSIsContainer } | Select-Object FullName,Length | Format-Table -AutoSize | Out-String -Width 300
+          if (-not (Test-Path "$src\$exe")) { throw "$exe missing in $src" }
+          foreach ($f in 'LAVSplitter.ax','LAVVideo.ax','LAVAudio.ax') { if (-not (Test-Path "$src\$lav\$f")) { throw "$lav\$f missing: the player would have no internal codecs" } }
+          $name = "mpc-fork-$arch-portable"
+          $out = "portable\$name"
+          robocopy $src $out /E /XF *.pdb *.ilk *.lib *.exp *.iobj *.ipdb /NFL /NDL /NJH /NJS
+          if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
+          $global:LASTEXITCODE = 0   # robocopy 1-7 = success; Actions would fail the step on a non-zero last exit code
+          Copy-Item COPYING.txt "$out\COPYING.txt"
+          $sha = $env:GITHUB_SHA
+          @"
+          Test build of the MPC fork (smartupworldwebsolutions/mpc-hc) - not an official MPC-HC release.
+          Based on MPC-HC by clsid2 and the MPC-HC team: https://github.com/clsid2/mpc-hc
+          Built by GitHub Actions from commit $sha (ref $env:GITHUB_REF_NAME).
+          Licence: GNU GPL v3, see COPYING.txt. Source code of this exact build:
+          https://github.com/smartupworldwebsolutions/mpc-hc/tree/$sha
+          Use: unzip anywhere and run $exe. Keep the $lav folder next to it (internal codecs).
+          "@ -replace '(?m)^\s+','' | Set-Content "$out\README-BUILD.txt" -Encoding utf8
+          Compress-Archive -Path "$out\*" -DestinationPath "$name.zip"
+          "ZIP=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PORTABLE=portable/$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Get-Item "$name.zip" | Select-Object Name,Length | Format-Table -AutoSize | Out-String
       - uses: actions/upload-artifact@v4
         with:
-          name: mpc-hc-${{ matrix.platform }}
-          path: bin/**/*.exe
-          if-no-files-found: warn
+          name: mpc-fork-${{ matrix.platform }}-portable
+          path: ${{ env.PORTABLE }}
+          if-no-files-found: error
+      - name: Publish pre-release "test-build" (main, or [publish] in the commit message)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[publish]'))
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sha = $env:GITHUB_SHA
+          gh release view test-build *> $null
+          if ($LASTEXITCODE -eq 0) { gh release delete test-build --cleanup-tag --yes }
+          $notes = "Test build from commit $sha (ref $env:GITHUB_REF_NAME), made by GitHub Actions. Not an official MPC-HC release; based on MPC-HC by clsid2 and the MPC-HC team (https://github.com/clsid2/mpc-hc). Licence GPL v3; source of this exact build: https://github.com/smartupworldwebsolutions/mpc-hc/tree/$sha . Use: unzip and run the exe; keep the LAVFilters folder next to it."
+          gh release create test-build $env:ZIP --target $sha --prerelease --title "Test build $($sha.Substring(0,7))" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
